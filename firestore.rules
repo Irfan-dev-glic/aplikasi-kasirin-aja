@@ -1,0 +1,594 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+
+    // Bootstrapped Admin (verified email check — never trusts unverified email claim)
+    function isBootstrappedAdmin() {
+      return hasVerifiedEmail() && request.auth.token.email == 'muhammadhuasin9011@gmail.com';
+    }
+
+    function isValidEmailList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 120));
+    }
+
+    function hasOptionalMemberEmails(data) {
+      return !('memberEmails' in data) || isValidEmailList(data.memberEmails, 50);
+    }
+
+    // Used ONLY on single-document get / write (never inside allow list)
+    function isListedStoreAdmin(userId) {
+      let storeDoc = get(/databases/$(database)/documents/users/$(userId));
+      return hasVerifiedEmail() &&
+             storeDoc != null &&
+             ('adminEmails' in storeDoc.data) &&
+             request.auth.token.email in storeDoc.data.adminEmails;
+    }
+
+    function isListedStoreMember(userId) {
+      let storeDoc = get(/databases/$(database)/documents/users/$(userId));
+      return hasVerifiedEmail() &&
+             storeDoc != null &&
+             ((('memberEmails' in storeDoc.data) && request.auth.token.email in storeDoc.data.memberEmails) ||
+              (('adminEmails' in storeDoc.data) && request.auth.token.email in storeDoc.data.adminEmails));
+    }
+
+    function isStoreAdminOrOwner(userId) {
+      return isOwner(userId) || isBootstrappedAdmin() || isListedStoreAdmin(userId);
+    }
+
+    function isStoreMemberOrOwner(userId) {
+      return isOwner(userId) || isBootstrappedAdmin() || isListedStoreMember(userId);
+    }
+
+    // Zero-get list guard for subcollections
+    function canListStoreSubcollection(userId) {
+      return isOwner(userId) ||
+             isBootstrappedAdmin() ||
+             (hasVerifiedEmail() && ('memberEmails' in existing()) && request.auth.token.email in existing().memberEmails);
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Validation Helpers (Anti-Update-Gap) ---
+
+    function isValidStoreAccount(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.email is string && data.email.size() >= 0 && data.email.size() <= 120 &&
+             data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 100 &&
+             data.role in ['admin', 'kasir'] &&
+             data.active is bool &&
+             (!('adminEmails' in data) || isValidEmailList(data.adminEmails, 20)) &&
+             hasOptionalMemberEmails(data) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStaffMember(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.email is string && data.email.size() <= 120 &&
+             data.role in ['admin', 'kasir'] &&
+             data.active is bool &&
+             hasOptionalMemberEmails(data) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCategory(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             hasOptionalMemberEmails(data) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidProduct(data) {
+      return data.categoryId is string && data.categoryId.size() <= 128 &&
+             data.categoryName is string && data.categoryName.size() <= 60 &&
+             data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 40 &&
+             data.barcode is string && data.barcode.size() <= 64 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 20 &&
+             data.costPrice is int && data.costPrice >= 0 && data.costPrice <= 1000000000 &&
+             data.sellPrice is int && data.sellPrice >= 0 && data.sellPrice <= 1000000000 &&
+             data.stock is int && data.stock >= -1000000 && data.stock <= 100000000 &&
+             data.minStock is int && data.minStock >= 0 && data.minStock <= 1000000 &&
+             data.active is bool &&
+             hasOptionalMemberEmails(data) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSupplier(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.phone is string && data.phone.size() <= 30 &&
+             data.address is string && data.address.size() <= 200 &&
+             hasOptionalMemberEmails(data) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomer(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.phone is string && data.phone.size() <= 30 &&
+             data.address is string && data.address.size() <= 200 &&
+             hasOptionalMemberEmails(data) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidShift(data) {
+      return data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 80 &&
+             data.openingCash is int && data.openingCash >= 0 && data.openingCash <= 1000000000 &&
+             data.closingCash is int && data.closingCash >= 0 && data.closingCash <= 1000000000 &&
+             data.expectedCash is int && data.expectedCash >= 0 && data.expectedCash <= 1000000000 &&
+             data.status in ['open', 'closed'] &&
+             isValidTimestamp(data.openedAt) &&
+             (!('closedAt' in data) || isValidTimestamp(data.closedAt)) &&
+             hasOptionalMemberEmails(data) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSale(data) {
+      return data.clientUuid is string && data.clientUuid.size() >= 1 && data.clientUuid.size() <= 128 &&
+             data.invoiceNo is string && data.invoiceNo.size() >= 1 && data.invoiceNo.size() <= 40 &&
+             data.shiftId is string && data.shiftId.size() <= 128 &&
+             data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 80 &&
+             data.customerId is string && data.customerId.size() <= 128 &&
+             data.customerName is string && data.customerName.size() <= 100 &&
+             data.subtotal is int && data.subtotal >= 0 && data.subtotal <= 1000000000 &&
+             data.discount is int && data.discount >= 0 && data.discount <= 1000000000 &&
+             data.total is int && data.total >= 0 && data.total <= 1000000000 &&
+             data.totalCost is int && data.totalCost >= 0 && data.totalCost <= 1000000000 &&
+             data.paymentMethod in ['cash', 'qris', 'transfer', 'credit'] &&
+             data.paidAmount is int && data.paidAmount >= 0 && data.paidAmount <= 1000000000 &&
+             data.changeAmount is int && data.changeAmount >= 0 && data.changeAmount <= 1000000000 &&
+             data.status in ['paid', 'void', 'credit'] &&
+             data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 500 &&
+             hasOptionalMemberEmails(data) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSaleItem(data) {
+      return data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
+             data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 100 &&
+             data.qty is int && data.qty >= 1 && data.qty <= 1000000 &&
+             data.unitPrice is int && data.unitPrice >= 0 && data.unitPrice <= 1000000000 &&
+             data.costPrice is int && data.costPrice >= 0 && data.costPrice <= 1000000000 &&
+             data.subtotal is int && data.subtotal >= 0 && data.subtotal <= 1000000000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidPurchase(data) {
+      return data.supplierId is string && data.supplierId.size() <= 128 &&
+             data.supplierName is string && data.supplierName.size() >= 1 && data.supplierName.size() <= 100 &&
+             data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 80 &&
+             data.invoiceNo is string && data.invoiceNo.size() >= 1 && data.invoiceNo.size() <= 40 &&
+             data.total is int && data.total >= 0 && data.total <= 1000000000 &&
+             data.status in ['draft', 'received'] &&
+             data.purchaseDateMillis is int && data.purchaseDateMillis > 0 &&
+             data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 500 &&
+             hasOptionalMemberEmails(data) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPurchaseItem(data) {
+      return data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
+             data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 100 &&
+             data.qty is int && data.qty >= 1 && data.qty <= 1000000 &&
+             data.costPrice is int && data.costPrice >= 0 && data.costPrice <= 1000000000 &&
+             data.subtotal is int && data.subtotal >= 0 && data.subtotal <= 1000000000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidStockMovement(data) {
+      return data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
+             data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 100 &&
+             data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 80 &&
+             data.type in ['in', 'out', 'sale', 'adjust', 'void'] &&
+             data.qty is int && data.qty != 0 && data.qty >= -1000000 && data.qty <= 1000000 &&
+             data.refType in ['sale', 'purchase', 'stock_count', 'manual'] &&
+             data.refId is string && data.refId.size() <= 128 &&
+             data.note is string && data.note.size() <= 200 &&
+             hasOptionalMemberEmails(data) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidStockCount(data) {
+      return data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 80 &&
+             data.status in ['draft', 'final'] &&
+             data.countDateMillis is int && data.countDateMillis > 0 &&
+             data.note is string && data.note.size() <= 200 &&
+             data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 500 &&
+             data.totalDiff is int && data.totalDiff >= -10000000 && data.totalDiff <= 10000000 &&
+             hasOptionalMemberEmails(data) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStockCountItem(data) {
+      return data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
+             data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 100 &&
+             data.systemQty is int && data.systemQty >= -1000000 && data.systemQty <= 100000000 &&
+             data.physicalQty is int && data.physicalQty >= 0 && data.physicalQty <= 100000000 &&
+             data.difference is int && data.difference >= -100000000 && data.difference <= 100000000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidReceivable(data) {
+      return data.saleId is string && data.saleId.size() >= 1 && data.saleId.size() <= 128 &&
+             data.invoiceNo is string && data.invoiceNo.size() >= 1 && data.invoiceNo.size() <= 40 &&
+             data.customerId is string && data.customerId.size() <= 128 &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+             data.total is int && data.total >= 1 && data.total <= 1000000000 &&
+             data.paid is int && data.paid >= 0 && data.paid <= data.total &&
+             data.dueDateMillis is int && data.dueDateMillis > 0 &&
+             data.status in ['open', 'partial', 'paid'] &&
+             hasOptionalMemberEmails(data) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReceivablePayment(data) {
+      return data.amount is int && data.amount >= 1 && data.amount <= 1000000000 &&
+             data.method in ['cash', 'qris', 'transfer'] &&
+             data.note is string && data.note.size() <= 200 &&
+             isValidTimestamp(data.paidAt) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 80 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 60 &&
+             data.entity is string && data.entity.size() >= 1 && data.entity.size() <= 60 &&
+             data.entityId is string && data.entityId.size() <= 128 &&
+             data.oldValue is string && data.oldValue.size() <= 500 &&
+             data.newValue is string && data.newValue.size() <= 500 &&
+             hasOptionalMemberEmails(data) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidStoreSetting(data, settingKey) {
+      return data.key is string && data.key == settingKey && data.key.size() >= 1 && data.key.size() <= 60 &&
+             data.value is string && data.value.size() <= 300 &&
+             hasOptionalMemberEmails(data) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Store Root & Subcollection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (
+        isOwner(userId) ||
+        isBootstrappedAdmin() ||
+        (hasVerifiedEmail() && ('memberEmails' in existing()) && request.auth.token.email in existing().memberEmails) ||
+        (hasVerifiedEmail() && ('adminEmails' in existing()) && request.auth.token.email in existing().adminEmails)
+      );
+      allow list: if isBootstrappedAdmin() || (
+        hasVerifiedEmail() && (
+          request.auth.uid == existing().userId ||
+          (('memberEmails' in existing()) && request.auth.token.email in existing().memberEmails)
+        )
+      );
+
+      allow create: if isValidId(userId) && isOwner(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'name', 'email', 'storeName', 'role', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'email', 'storeName', 'role', 'active', 'adminEmails', 'memberEmails', 'createdAt', 'updatedAt']) &&
+                       isValidStoreAccount(incoming());
+
+      allow update: if isValidId(userId) &&
+                       isValidStoreAccount(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         ((isOwner(userId) || isBootstrappedAdmin()) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'storeName', 'role', 'active', 'adminEmails', 'memberEmails', 'updatedAt'])) ||
+                         (isStoreAdminOrOwner(userId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'storeName', 'role', 'active', 'adminEmails', 'memberEmails', 'updatedAt']))
+                       );
+
+      allow delete: if false;
+
+      // Staff & Remote Users
+      match /staff/{staffId} {
+        allow get: if isValidId(staffId) && isStoreMemberOrOwner(userId);
+        allow list: if canListStoreSubcollection(userId);
+        allow create: if isValidId(staffId) && isStoreAdminOrOwner(userId) &&
+                         incoming().keys().hasAll(['name', 'email', 'role', 'active', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'email', 'role', 'active', 'memberEmails', 'createdAt', 'updatedAt']) &&
+                         isValidStaffMember(incoming());
+        allow update: if isValidId(staffId) && isStoreAdminOrOwner(userId) &&
+                         isValidStaffMember(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'active', 'memberEmails', 'updatedAt']);
+        allow delete: if isValidId(staffId) && isStoreAdminOrOwner(userId);
+      }
+
+      // Categories
+      match /categories/{categoryId} {
+        allow get: if isValidId(categoryId) && isStoreMemberOrOwner(userId);
+        allow list: if canListStoreSubcollection(userId);
+        allow create: if isValidId(categoryId) && isStoreAdminOrOwner(userId) &&
+                         incoming().keys().hasAll(['name', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'memberEmails', 'createdAt', 'updatedAt']) &&
+                         isValidCategory(incoming());
+        allow update: if isValidId(categoryId) && isStoreAdminOrOwner(userId) &&
+                         isValidCategory(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'memberEmails', 'updatedAt']);
+        allow delete: if isValidId(categoryId) && isStoreAdminOrOwner(userId);
+      }
+
+      // Products
+      match /products/{productId} {
+        allow get: if isValidId(productId) && isStoreMemberOrOwner(userId);
+        allow list: if canListStoreSubcollection(userId);
+        allow create: if isValidId(productId) && isStoreAdminOrOwner(userId) &&
+                         incoming().keys().hasAll(['categoryId', 'categoryName', 'sku', 'barcode', 'name', 'unit', 'costPrice', 'sellPrice', 'stock', 'minStock', 'active', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['categoryId', 'categoryName', 'sku', 'barcode', 'name', 'unit', 'costPrice', 'sellPrice', 'stock', 'minStock', 'active', 'memberEmails', 'createdAt', 'updatedAt']) &&
+                         isValidProduct(incoming());
+        allow update: if isValidId(productId) && isValidProduct(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (isStoreMemberOrOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt'])) ||
+                           (isStoreAdminOrOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'costPrice', 'updatedAt'])) ||
+                           (isStoreAdminOrOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'updatedAt'])) ||
+                           (isStoreAdminOrOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['categoryId', 'categoryName', 'sku', 'barcode', 'name', 'unit', 'costPrice', 'sellPrice', 'minStock', 'active', 'memberEmails', 'updatedAt']))
+                         );
+        allow delete: if isValidId(productId) && isStoreAdminOrOwner(userId);
+      }
+
+      // Suppliers
+      match /suppliers/{supplierId} {
+        allow get: if isValidId(supplierId) && isStoreMemberOrOwner(userId);
+        allow list: if canListStoreSubcollection(userId);
+        allow create: if isValidId(supplierId) && isStoreAdminOrOwner(userId) &&
+                         incoming().keys().hasAll(['name', 'phone', 'address', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'phone', 'address', 'memberEmails', 'createdAt', 'updatedAt']) &&
+                         isValidSupplier(incoming());
+        allow update: if isValidId(supplierId) && isStoreAdminOrOwner(userId) &&
+                         isValidSupplier(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'memberEmails', 'updatedAt']);
+        allow delete: if isValidId(supplierId) && isStoreAdminOrOwner(userId);
+      }
+
+      // Customers
+      match /customers/{customerId} {
+        allow get: if isValidId(customerId) && isStoreMemberOrOwner(userId);
+        allow list: if canListStoreSubcollection(userId);
+        allow create: if isValidId(customerId) && isStoreMemberOrOwner(userId) &&
+                         incoming().keys().hasAll(['name', 'phone', 'address', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'phone', 'address', 'memberEmails', 'createdAt', 'updatedAt']) &&
+                         isValidCustomer(incoming());
+        allow update: if isValidId(customerId) && isStoreMemberOrOwner(userId) &&
+                         isValidCustomer(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'memberEmails', 'updatedAt']);
+        allow delete: if isValidId(customerId) && isStoreAdminOrOwner(userId);
+      }
+
+      // Shifts (terminal state locked once closed)
+      match /shifts/{shiftId} {
+        allow get: if isValidId(shiftId) && isStoreMemberOrOwner(userId);
+        allow list: if canListStoreSubcollection(userId);
+        allow create: if isValidId(shiftId) && isStoreMemberOrOwner(userId) &&
+                         incoming().keys().hasAll(['staffName', 'openingCash', 'closingCash', 'expectedCash', 'status', 'openedAt', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['staffName', 'openingCash', 'closingCash', 'expectedCash', 'status', 'openedAt', 'closedAt', 'memberEmails', 'createdAt', 'updatedAt']) &&
+                         incoming().status == 'open' &&
+                         isValidShift(incoming());
+        allow update: if isValidId(shiftId) && isStoreMemberOrOwner(userId) &&
+                         isValidShift(incoming()) &&
+                         incoming().openedAt == existing().openedAt &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (isStoreAdminOrOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'updatedAt'])) ||
+                           (existing().status != 'closed' && incoming().status == 'open' && incoming().diff(existing()).affectedKeys().hasOnly(['expectedCash', 'updatedAt'])) ||
+                           (existing().status != 'closed' && incoming().status == 'closed' && ('closedAt' in incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['closingCash', 'expectedCash', 'status', 'closedAt', 'updatedAt']))
+                         );
+        allow delete: if false;
+      }
+
+      // Sales (terminal state locked once void)
+      match /sales/{saleId} {
+        allow get: if isValidId(saleId) && isStoreMemberOrOwner(userId);
+        allow list: if canListStoreSubcollection(userId);
+        allow create: if isValidId(saleId) && isStoreMemberOrOwner(userId) &&
+                         incoming().keys().hasAll(['clientUuid', 'invoiceNo', 'shiftId', 'staffName', 'customerId', 'customerName', 'subtotal', 'discount', 'total', 'totalCost', 'paymentMethod', 'paidAmount', 'changeAmount', 'status', 'itemCount', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['clientUuid', 'invoiceNo', 'shiftId', 'staffName', 'customerId', 'customerName', 'subtotal', 'discount', 'total', 'totalCost', 'paymentMethod', 'paidAmount', 'changeAmount', 'status', 'itemCount', 'memberEmails', 'createdAt', 'updatedAt']) &&
+                         incoming().status in ['paid', 'credit'] &&
+                         isValidSale(incoming());
+        allow update: if isValidId(saleId) && isStoreMemberOrOwner(userId) &&
+                         isValidSale(incoming()) &&
+                         incoming().clientUuid == existing().clientUuid &&
+                         incoming().invoiceNo == existing().invoiceNo &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (isStoreAdminOrOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'updatedAt'])) ||
+                           (existing().status != 'void' && incoming().status == 'void' && isStoreAdminOrOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                           (existing().status == 'credit' && incoming().status in ['credit', 'paid'] && incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'updatedAt']))
+                         );
+        allow delete: if false;
+
+        match /items/{itemId} {
+          allow get: if isValidId(saleId) && isValidId(itemId) && isStoreMemberOrOwner(userId);
+          allow list: if isStoreMemberOrOwner(userId);
+          allow create: if isValidId(saleId) && isValidId(itemId) && isStoreMemberOrOwner(userId) &&
+                           incoming().keys().hasAll(['productId', 'productName', 'qty', 'unitPrice', 'costPrice', 'subtotal', 'createdAt']) &&
+                           incoming().keys().hasOnly(['productId', 'productName', 'qty', 'unitPrice', 'costPrice', 'subtotal', 'createdAt']) &&
+                           isValidSaleItem(incoming()) &&
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/sales/$(saleId));
+          allow update, delete: if false;
+        }
+      }
+
+      // Purchases (terminal state locked once received)
+      match /purchases/{purchaseId} {
+        allow get: if isValidId(purchaseId) && isStoreMemberOrOwner(userId);
+        allow list: if canListStoreSubcollection(userId);
+        allow create: if isValidId(purchaseId) && isStoreAdminOrOwner(userId) &&
+                         incoming().keys().hasAll(['supplierId', 'supplierName', 'staffName', 'invoiceNo', 'total', 'status', 'purchaseDateMillis', 'itemCount', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['supplierId', 'supplierName', 'staffName', 'invoiceNo', 'total', 'status', 'purchaseDateMillis', 'itemCount', 'memberEmails', 'createdAt', 'updatedAt']) &&
+                         isValidPurchase(incoming());
+        allow update: if isValidId(purchaseId) && isStoreAdminOrOwner(userId) &&
+                         isValidPurchase(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'updatedAt']) ||
+                           (existing().status != 'received' && incoming().status == 'received' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                         );
+        allow delete: if false;
+
+        match /items/{itemId} {
+          allow get: if isValidId(purchaseId) && isValidId(itemId) && isStoreMemberOrOwner(userId);
+          allow list: if isStoreMemberOrOwner(userId);
+          allow create: if isValidId(purchaseId) && isValidId(itemId) && isStoreAdminOrOwner(userId) &&
+                           incoming().keys().hasAll(['productId', 'productName', 'qty', 'costPrice', 'subtotal', 'createdAt']) &&
+                           incoming().keys().hasOnly(['productId', 'productName', 'qty', 'costPrice', 'subtotal', 'createdAt']) &&
+                           isValidPurchaseItem(incoming()) &&
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/purchases/$(purchaseId));
+          allow update, delete: if false;
+        }
+      }
+
+      // Stock Movements (append-only ledger; memberEmails sync permitted by admin only)
+      match /stock_movements/{movementId} {
+        allow get: if isValidId(movementId) && isStoreMemberOrOwner(userId);
+        allow list: if canListStoreSubcollection(userId);
+        allow create: if isValidId(movementId) && isStoreMemberOrOwner(userId) &&
+                         incoming().keys().hasAll(['productId', 'productName', 'staffName', 'type', 'qty', 'refType', 'refId', 'note', 'createdAt']) &&
+                         incoming().keys().hasOnly(['productId', 'productName', 'staffName', 'type', 'qty', 'refType', 'refId', 'note', 'memberEmails', 'createdAt']) &&
+                         isValidStockMovement(incoming());
+        allow update: if isValidId(movementId) && isStoreAdminOrOwner(userId) &&
+                         isValidStockMovement(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails']);
+        allow delete: if false;
+      }
+
+      // Stock Counts / Opname (terminal state locked once final)
+      match /stock_counts/{countId} {
+        allow get: if isValidId(countId) && isStoreMemberOrOwner(userId);
+        allow list: if canListStoreSubcollection(userId);
+        allow create: if isValidId(countId) && isStoreAdminOrOwner(userId) &&
+                         incoming().keys().hasAll(['staffName', 'status', 'countDateMillis', 'note', 'itemCount', 'totalDiff', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['staffName', 'status', 'countDateMillis', 'note', 'itemCount', 'totalDiff', 'memberEmails', 'createdAt', 'updatedAt']) &&
+                         isValidStockCount(incoming());
+        allow update: if isValidId(countId) && isStoreAdminOrOwner(userId) &&
+                         isValidStockCount(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'updatedAt']) ||
+                           (existing().status != 'final' && incoming().status == 'final' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                         );
+        allow delete: if false;
+
+        match /items/{itemId} {
+          allow get: if isValidId(countId) && isValidId(itemId) && isStoreMemberOrOwner(userId);
+          allow list: if isStoreMemberOrOwner(userId);
+          allow create: if isValidId(countId) && isValidId(itemId) && isStoreAdminOrOwner(userId) &&
+                           incoming().keys().hasAll(['productId', 'productName', 'systemQty', 'physicalQty', 'difference', 'createdAt']) &&
+                           incoming().keys().hasOnly(['productId', 'productName', 'systemQty', 'physicalQty', 'difference', 'createdAt']) &&
+                           isValidStockCountItem(incoming()) &&
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/stock_counts/$(countId));
+          allow update, delete: if false;
+        }
+      }
+
+      // Receivables / Piutang (terminal state locked once paid)
+      match /receivables/{receivableId} {
+        allow get: if isValidId(receivableId) && isStoreMemberOrOwner(userId);
+        allow list: if canListStoreSubcollection(userId);
+        allow create: if isValidId(receivableId) && isStoreMemberOrOwner(userId) &&
+                         incoming().keys().hasAll(['saleId', 'invoiceNo', 'customerId', 'customerName', 'total', 'paid', 'dueDateMillis', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['saleId', 'invoiceNo', 'customerId', 'customerName', 'total', 'paid', 'dueDateMillis', 'status', 'memberEmails', 'createdAt', 'updatedAt']) &&
+                         isValidReceivable(incoming());
+        allow update: if isValidId(receivableId) && isStoreMemberOrOwner(userId) &&
+                         isValidReceivable(incoming()) &&
+                         incoming().saleId == existing().saleId &&
+                         incoming().invoiceNo == existing().invoiceNo &&
+                         incoming().total == existing().total &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (isStoreAdminOrOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'updatedAt'])) ||
+                           (existing().status != 'paid' && incoming().paid >= existing().paid && incoming().diff(existing()).affectedKeys().hasOnly(['paid', 'status', 'updatedAt']))
+                         );
+        allow delete: if false;
+
+        match /payments/{paymentId} {
+          allow get: if isValidId(receivableId) && isValidId(paymentId) && isStoreMemberOrOwner(userId);
+          allow list: if isStoreMemberOrOwner(userId);
+          allow create: if isValidId(receivableId) && isValidId(paymentId) && isStoreMemberOrOwner(userId) &&
+                           incoming().keys().hasAll(['amount', 'method', 'note', 'paidAt', 'createdAt']) &&
+                           incoming().keys().hasOnly(['amount', 'method', 'note', 'paidAt', 'createdAt']) &&
+                           isValidReceivablePayment(incoming()) &&
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/receivables/$(receivableId));
+          allow update, delete: if false;
+        }
+      }
+
+      // Audit Logs (immutable append-only; memberEmails sync permitted by admin only)
+      match /audit_logs/{logId} {
+        allow get: if isValidId(logId) && isStoreMemberOrOwner(userId);
+        allow list: if canListStoreSubcollection(userId);
+        allow create: if isValidId(logId) && isStoreMemberOrOwner(userId) &&
+                         incoming().keys().hasAll(['staffName', 'action', 'entity', 'entityId', 'oldValue', 'newValue', 'createdAt']) &&
+                         incoming().keys().hasOnly(['staffName', 'action', 'entity', 'entityId', 'oldValue', 'newValue', 'memberEmails', 'createdAt']) &&
+                         isValidAuditLog(incoming());
+        allow update: if isValidId(logId) && isStoreAdminOrOwner(userId) &&
+                         isValidAuditLog(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails']);
+        allow delete: if false;
+      }
+
+      // Store Settings
+      match /settings/{settingKey} {
+        allow get: if isValidId(settingKey) && isStoreMemberOrOwner(userId);
+        allow list: if canListStoreSubcollection(userId);
+        allow create: if isValidId(settingKey) && isStoreAdminOrOwner(userId) &&
+                         incoming().keys().hasAll(['key', 'value', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['key', 'value', 'memberEmails', 'updatedAt']) &&
+                         isValidStoreSetting(incoming(), settingKey);
+        allow update: if isValidId(settingKey) && isStoreAdminOrOwner(userId) &&
+                         isValidStoreSetting(incoming(), settingKey) &&
+                         incoming().key == existing().key &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['value', 'memberEmails', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+  }
+}

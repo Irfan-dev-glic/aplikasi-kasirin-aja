@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Kasirin</string>
+    <string name="app_tagline">Kasir POS, Stok &amp; Piutang UMKM</string>
+    <string name="sign_in_google">Masuk dengan Google</string>
+    <string name="sign_out">Keluar Akun</string>
+    <string name="nav_pos">Kasir</string>
+    <string name="nav_history">Riwayat</string>
+    <string name="nav_inventory">Stok</string>
+    <string name="nav_admin">Laporan</string>
+    <string name="status_paid">Lunas</string>
+    <string name="status_credit">Piutang</string>
+    <string name="status_void">Void</string>
+    <string name="status_open">Aktif</string>
+    <string name="status_closed">Tutup</string>
+    <string name="error_auth_required">Silakan masuk dengan akun Google terlebih dahulu.</string>
+    <string name="error_generic">Terjadi kesalahan saat memproses data.</string>
+</resources>

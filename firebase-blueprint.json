@@ -1,0 +1,374 @@
+{
+  "entities": {
+    "StoreAccount": {
+      "title": "StoreAccount",
+      "description": "Primary store owner account, remote admin access lists, and active workspace profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the store owner." },
+        "name": { "type": "string", "description": "Owner display name." },
+        "email": { "type": "string", "description": "Owner email address." },
+        "storeName": { "type": "string", "description": "Display name of the retail store." },
+        "role": { "type": "string", "enum": ["admin", "kasir"], "description": "Active workspace role." },
+        "active": { "type": "boolean", "description": "Whether the account is active." },
+        "adminEmails": { "type": "array", "description": "Verified Google emails granted remote Admin access." },
+        "memberEmails": { "type": "array", "description": "Verified Google emails granted remote Store access (Admin or Kasir)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "name", "email", "storeName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Store employee, remote admin, or cashier profile.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "kasir"] },
+        "active": { "type": "boolean" },
+        "memberEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "role", "active", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Product category grouping.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "memberEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Sellable product with cached stock count and Rupiah integer pricing.",
+      "type": "object",
+      "properties": {
+        "categoryId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "sku": { "type": "string" },
+        "barcode": { "type": "string" },
+        "name": { "type": "string" },
+        "unit": { "type": "string" },
+        "costPrice": { "type": "integer" },
+        "sellPrice": { "type": "integer" },
+        "stock": { "type": "integer" },
+        "minStock": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "memberEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["categoryId", "categoryName", "sku", "barcode", "name", "unit", "costPrice", "sellPrice", "stock", "minStock", "active", "createdAt", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Product supplier contact.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "memberEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "address", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Store customer contact for sales and receivables.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "memberEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "address", "createdAt", "updatedAt"]
+    },
+    "Shift": {
+      "title": "Shift",
+      "description": "Cashier drawer shift record.",
+      "type": "object",
+      "properties": {
+        "staffName": { "type": "string" },
+        "openingCash": { "type": "integer" },
+        "closingCash": { "type": "integer" },
+        "expectedCash": { "type": "integer" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "openedAt": { "type": "string", "format": "date-time" },
+        "closedAt": { "type": "string", "format": "date-time" },
+        "memberEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["staffName", "openingCash", "closingCash", "expectedCash", "status", "openedAt", "createdAt", "updatedAt"]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "POS sale header with idempotency clientUuid.",
+      "type": "object",
+      "properties": {
+        "clientUuid": { "type": "string" },
+        "invoiceNo": { "type": "string" },
+        "shiftId": { "type": "string" },
+        "staffName": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "subtotal": { "type": "integer" },
+        "discount": { "type": "integer" },
+        "total": { "type": "integer" },
+        "totalCost": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["cash", "qris", "transfer", "credit"] },
+        "paidAmount": { "type": "integer" },
+        "changeAmount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["paid", "void", "credit"] },
+        "itemCount": { "type": "integer" },
+        "memberEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientUuid", "invoiceNo", "shiftId", "staffName", "customerId", "customerName", "subtotal", "discount", "total", "totalCost", "paymentMethod", "paidAmount", "changeAmount", "status", "itemCount", "createdAt", "updatedAt"]
+    },
+    "SaleItem": {
+      "title": "SaleItem",
+      "description": "Immutable line item snapshot for a sale.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "qty": { "type": "integer" },
+        "unitPrice": { "type": "integer" },
+        "costPrice": { "type": "integer" },
+        "subtotal": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productName", "qty", "unitPrice", "costPrice", "subtotal", "createdAt"]
+    },
+    "Purchase": {
+      "title": "Purchase",
+      "description": "Stock purchase order from supplier.",
+      "type": "object",
+      "properties": {
+        "supplierId": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "staffName": { "type": "string" },
+        "invoiceNo": { "type": "string" },
+        "total": { "type": "integer" },
+        "status": { "type": "string", "enum": ["draft", "received"] },
+        "purchaseDateMillis": { "type": "integer" },
+        "itemCount": { "type": "integer" },
+        "memberEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["supplierId", "supplierName", "staffName", "invoiceNo", "total", "status", "purchaseDateMillis", "itemCount", "createdAt", "updatedAt"]
+    },
+    "PurchaseItem": {
+      "title": "PurchaseItem",
+      "description": "Line item of a supplier purchase.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "qty": { "type": "integer" },
+        "costPrice": { "type": "integer" },
+        "subtotal": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productName", "qty", "costPrice", "subtotal", "createdAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Append-only stock ledger entry.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "staffName": { "type": "string" },
+        "type": { "type": "string", "enum": ["in", "out", "sale", "adjust", "void"] },
+        "qty": { "type": "integer" },
+        "refType": { "type": "string", "enum": ["sale", "purchase", "stock_count", "manual"] },
+        "refId": { "type": "string" },
+        "note": { "type": "string" },
+        "memberEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productName", "staffName", "type", "qty", "refType", "refId", "note", "createdAt"]
+    },
+    "StockCount": {
+      "title": "StockCount",
+      "description": "Stock opname session header.",
+      "type": "object",
+      "properties": {
+        "staffName": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "final"] },
+        "countDateMillis": { "type": "integer" },
+        "note": { "type": "string" },
+        "itemCount": { "type": "integer" },
+        "totalDiff": { "type": "integer" },
+        "memberEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["staffName", "status", "countDateMillis", "note", "itemCount", "totalDiff", "createdAt", "updatedAt"]
+    },
+    "StockCountItem": {
+      "title": "StockCountItem",
+      "description": "Stock opname line item comparing system vs physical stock.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "systemQty": { "type": "integer" },
+        "physicalQty": { "type": "integer" },
+        "difference": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productName", "systemQty", "physicalQty", "difference", "createdAt"]
+    },
+    "Receivable": {
+      "title": "Receivable",
+      "description": "Customer credit/piutang balance generated by credit sale.",
+      "type": "object",
+      "properties": {
+        "saleId": { "type": "string" },
+        "invoiceNo": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "total": { "type": "integer" },
+        "paid": { "type": "integer" },
+        "dueDateMillis": { "type": "integer" },
+        "status": { "type": "string", "enum": ["open", "partial", "paid"] },
+        "memberEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["saleId", "invoiceNo", "customerId", "customerName", "total", "paid", "dueDateMillis", "status", "createdAt", "updatedAt"]
+    },
+    "ReceivablePayment": {
+      "title": "ReceivablePayment",
+      "description": "Installment payment record against a receivable.",
+      "type": "object",
+      "properties": {
+        "amount": { "type": "integer" },
+        "method": { "type": "string", "enum": ["cash", "qris", "transfer"] },
+        "note": { "type": "string" },
+        "paidAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["amount", "method", "note", "paidAt", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit trail for void, price edits, and opname adjustments.",
+      "type": "object",
+      "properties": {
+        "staffName": { "type": "string" },
+        "action": { "type": "string" },
+        "entity": { "type": "string" },
+        "entityId": { "type": "string" },
+        "oldValue": { "type": "string" },
+        "newValue": { "type": "string" },
+        "memberEmails": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["staffName", "action", "entity", "entityId", "oldValue", "newValue", "createdAt"]
+    },
+    "StoreSetting": {
+      "title": "StoreSetting",
+      "description": "Key-value store configuration entry.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string" },
+        "value": { "type": "string" },
+        "memberEmails": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["key", "value", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/StoreAccount" },
+      "description": "Authenticated store owner profile and remote access lists."
+    },
+    "/users/{userId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Store staff, remote admins, and cashiers."
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Product categories."
+    },
+    "/users/{userId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Products catalog and stock cache."
+    },
+    "/users/{userId}/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Store suppliers."
+    },
+    "/users/{userId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Store customers."
+    },
+    "/users/{userId}/shifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/Shift" },
+      "description": "Cashier drawer shifts."
+    },
+    "/users/{userId}/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/Sale" },
+      "description": "POS sales headers."
+    },
+    "/users/{userId}/sales/{saleId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/SaleItem" },
+      "description": "POS sale line items."
+    },
+    "/users/{userId}/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/Purchase" },
+      "description": "Supplier purchases."
+    },
+    "/users/{userId}/purchases/{purchaseId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/PurchaseItem" },
+      "description": "Supplier purchase line items."
+    },
+    "/users/{userId}/stock_movements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Stock ledger movements."
+    },
+    "/users/{userId}/stock_counts/{countId}": {
+      "schema": { "$ref": "#/entities/StockCount" },
+      "description": "Stock opname sessions."
+    },
+    "/users/{userId}/stock_counts/{countId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/StockCountItem" },
+      "description": "Stock opname line items."
+    },
+    "/users/{userId}/receivables/{receivableId}": {
+      "schema": { "$ref": "#/entities/Receivable" },
+      "description": "Customer receivables (piutang)."
+    },
+    "/users/{userId}/receivables/{receivableId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/ReceivablePayment" },
+      "description": "Receivable installment payments."
+    },
+    "/users/{userId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit logs."
+    },
+    "/users/{userId}/settings/{settingKey}": {
+      "schema": { "$ref": "#/entities/StoreSetting" },
+      "description": "Store settings key-value entries."
+    }
+  }
+}
